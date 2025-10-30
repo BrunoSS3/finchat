@@ -1,0 +1,10 @@
+python-dotenv>=1.0.0
+pymongo>=4.3.0
+python-telegram-bot>=20.0
+google-genai>=0.4.0
+Flask>=2.0.0
+flask-cors>=3.0.10
+passlib[bcrypt]>=1.7.4
+python-dotenv
+python-telegram-bot
+google-genai
