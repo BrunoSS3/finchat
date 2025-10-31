@@ -1,0 +1,18 @@
+{
+	"folders": [
+		{
+			"name": "login-cadastro",
+			"path": "../../../../Downloads/login-cadastro"
+		},
+		{
+			"name": "finchat",
+			"path": ".."
+		},
+		{
+			"path": "../../../../Downloads/Finchat-main"
+		}
+	],
+	"settings": {
+		"liveServer.settings.multiRootWorkspaceName": "Finchat-main"
+	}
+}

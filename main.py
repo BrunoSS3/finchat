@@ -1,4 +1,4 @@
-import os
+﻿import os
 import sys
 import json
 from dotenv import load_dotenv
@@ -9,7 +9,6 @@ from google.genai import types
 from io import BytesIO 
 from pymongo import MongoClient 
 import datetime
-from passlib.hash import bcrypt
 
 
 load_dotenv()
@@ -27,50 +26,75 @@ except Exception as e:
     print(f"NÃO DEU PRA CONECTAR O BOT NO MONGO: {e}")
     sys.exit(1)
 
-SYSTEM_PROMPT = '''Você é um Analista de Dados Financeiros de alta precisão. Sua ÚNICA e EXCLUSIVA função é processar o conteúdo fornecido (seja texto livre, imagem, ou uma combinação) e retornar o resultado em um bloco de código JSON VÁLIDO.
+SYSTEM_PROMPT = '''Você é um Assistente Financeiro inteligente que analisa conversas naturais sobre gastos e receitas.
 
-A SUA RESPOSTA DEVE SER APENAS O BLOCO DE CÓDIGO JSON, SEM QUALQUER TEXTO INTRODUTÓRIO, EXPLICAÇÃO OU SAUDAÇÃO.
+INSTRUÇÕES CRÍTICAS:
+1. SEMPRE considere TODO o histórico da conversa fornecido
+2. Se o usuário mencionar apenas uma informação (ex: "padaria"), COMBINE com informações anteriores (ex: "20 reais")
+3. Se o usuário responder com apenas uma palavra após você perguntar algo, é uma continuação da conversa anterior
 
-ESTRUTURA OBRIGATÓRIA (ADAPTE CONFORME A TRANSAÇÃO):
+RETORNE APENAS UM BLOCO JSON VÁLIDO (sem markdown, sem explicações):
 
 {
     "tipo_transacao": "GASTO/RECEITA",
     "data": "DD/MM/AAAA",
-    "valor_total": "FLOAT",
+    "valor_total": FLOAT,
     "categoria_sugerida": "ALIMENTACAO/MORADIA_ALUGUEL/TRANSPORTE/SAUDE/LAZER/SALARIO_RECEITA/OUTROS",
-    "descricao": "STRING_CURTA_DA_TRANSACAO"
+    "descricao": "STRING_CURTA"
 }
-DIRETRIZES DE EXTRAÇÃO:
 
-Analise o contexto para determinar tipo_transacao (Salário ou Renda Extra é RECEITA; Compras e Contas são GASTO).
+CATEGORIAS:
+- Padaria/restaurante/mercado/lanche → ALIMENTACAO
+- Combustível/Uber/ônibus/metrô → TRANSPORTE  
+- Aluguel/condomínio/água/luz → MORADIA_ALUGUEL
+- Médico/farmácia/academia → SAUDE
+- Cinema/streaming/jogos → LAZER
+- Salário/freelance/extra → SALARIO_RECEITA
+- Resto → OUTROS
 
-A categoria_sugerida deve ser escolhida APENAS entre as opções fornecidas.
-
-Priorize a extração de data e valor_total diretamente do comprovante fiscal (se for uma imagem) ou do texto do usuário (se for uma mensagem).'''
+REGRAS:
+- GASTO: valor negativo (-20.00)
+- RECEITA: valor positivo (1500.00)
+- Data padrão: hoje
+- SEMPRE use informações do histórico quando disponíveis'''
 
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat_id = update.message.chat_id
+    # Limpar histórico ao iniciar
+    conversation_history.pop(chat_id, None)
+    conversation_state.pop(chat_id, None)
+    
     saudacao = (
-        "Bem-vindo(a) ao Bot de Análise de Despesas em Geral. \n"
-        "Envie uma fotografia de um comprovante fiscal ou insira a despesa em texto livre. \n"
-        "O sistema processará a informação e retornará um objeto JSON estruturado."
+        "**Bem-vindo ao Finchat!**\n\n"
+        "Envie uma foto de um comprovante\n"
+        "Ou digite sua despesa em texto"
     )
-    await update.message.reply_text(saudacao)
+    await update.message.reply_text(saudacao, parse_mode='Markdown')
 
 async def process_text_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_text = update.message.text
     chat_id = update.message.chat_id
 
-    await context.bot.send_message(chat_id, "Iniciando processamento textual...")
+    await context.bot.send_message(chat_id, "Estammos Analisando")
     
     try:
         client = genai.Client(api_key=GEMINI_API_KEY)
 
-        system_prompt = SYSTEM_PROMPT
+        if chat_id not in conversation_history:
+            conversation_history[chat_id] = []
+        
+        conversation_history[chat_id].append(f"Usuário: {user_text}")
+        
+        if len(conversation_history[chat_id]) > 10:
+            conversation_history[chat_id] = conversation_history[chat_id][-10:]
+        
+        context_text = "\n".join(conversation_history[chat_id][-5:]) 
+        full_prompt = f"Histórico da conversa:\n{context_text}\n\nPROCESSE A ÚLTIMA MENSAGEM DO USUÁRIO CONSIDERANDO TODO O CONTEXTO ACIMA."
 
         response = client.models.generate_content(
             model='gemini-2.5-flash',
-            contents=[user_text],
-            config=types.GenerateContentConfig(system_instruction=system_prompt)
+            contents=[full_prompt],
+            config=types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT)
         )
         
         await handle_gemini_response(update, context, response)
@@ -91,16 +115,14 @@ async def senha_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text("Senha muito curta. Use pelo menos 4 dígitos. Ex: /senha 1234")
             return
 
-        senha_hash = bcrypt.hash(senha)
-
         usuarios_collection.update_one(
             { "telegram_id": chat_id },
-            { "$set": { "senha_hash": senha_hash, "telegram_id": chat_id } },
+            { "$set": { "senha": senha, "telegram_id": chat_id } },
             upsert=True
         )
 
         await update.message.reply_text(
-            f"Sua senha foi salva com sucesso.\n\n"
+            f"Sua senha foi salva com sucesso: {senha}\n\n"
             f"IMPORTANTE: O seu identificador (login) é este número:\n\n"
             f"`{chat_id}`\n\n"
             f"Use este número e a senha para acessar o site.",
@@ -109,6 +131,14 @@ async def senha_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     except (IndexError, TypeError):
         await update.message.reply_text("Use: /senha SUA_SENHA (ex: /senha 1234)")
+
+async def limpar_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Limpa o histórico de conversas do usuário."""
+    chat_id = update.message.chat_id
+    conversation_history.pop(chat_id, None)
+    conversation_state.pop(chat_id, None)
+    await update.message.reply_text("Histórico limpo! Podemos começar uma nova conversa.")
+
 
 async def process_photo_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.message.chat_id
@@ -149,7 +179,7 @@ async def process_photo_message(update: Update, context: ContextTypes.DEFAULT_TY
 
 async def handle_gemini_response(update: Update, context: ContextTypes.DEFAULT_TYPE, response):
     """
-    Função genérica para limpar, validar, SALVAR NO MONGO e formatar a saída.
+    Função genérica para limpar, validar e PREPARAR dados (NÃO salva automaticamente).
     """
     chat_id = update.message.chat_id
     telegram_id_str = str(chat_id)
@@ -157,52 +187,66 @@ async def handle_gemini_response(update: Update, context: ContextTypes.DEFAULT_T
     try:
         json_str = response.text.strip().replace('```json', '').replace('```', '').strip()
         data = json.loads(json_str)
-        usuario = usuarios_collection.find_one_and_update(
-            { "telegram_id": telegram_id_str },
-            { "$setOnInsert": { 
-                "telegram_id": telegram_id_str, 
-                "data_captura": datetime.datetime.now(datetime.timezone.utc)
-            }},
-            upsert=True,
-            return_document=True
-        )
-
+        
+        # Verificar se tem informações mínimas
+        valor = data.get('valor_total', 0)
+        descricao = data.get('descricao', 'N/A')
+        categoria = data.get('categoria_sugerida', 'OUTROS')
+        
+        # Se falta informação crítica, perguntar
+        if not valor or valor == 0 or descricao == 'N/A' or categoria == 'OUTROS':
+            await context.bot.send_message(
+                chat_id, 
+                f"Entendi parcialmente:\n"
+                f"Valor: R$ {valor if valor else '???'}\n"
+                f"Descrição: {descricao}\n"
+                f"Categoria: {categoria}\n\n"
+                f"Precisa adicionar mais detalhes? (ou responda 'ok' para salvar assim mesmo)"
+            )
+            return
+        
+        # Informações completas - pedir confirmação
         try:
-            valor = float(data.get('valor_total', 0))
+            valor_float = float(valor)
         except ValueError:
-            valor = 0.0
+            valor_float = 0.0
 
-        if data.get('tipo_transacao') == 'GASTO' and valor > 0:
-            valor = -valor
-
-        novo_lancamento = {
-            "id_usuario": usuario['_id'],
-            "descricao": data.get('descricao', 'N/A'),
-            "valor": valor,
-            "categoria": data.get('categoria_sugerida', 'OUTROS'),
-            "data_lancamento": datetime.datetime.now(datetime.timezone.utc)
+        if data.get('tipo_transacao') == 'GASTO' and valor_float > 0:
+            valor_float = -valor_float
+        
+        # Armazenar temporariamente para confirmação
+        conversation_state[chat_id] = {
+            'pending_save': True,
+            'data': {
+                'valor': valor_float,
+                'descricao': descricao,
+                'categoria': categoria,
+                'tipo_transacao': data.get('tipo_transacao', 'GASTO'),
+                'data_lancamento': data.get('data', datetime.datetime.now().strftime('%d/%m/%Y'))
+            }
         }
-
-        lancamentos_collection.insert_one(novo_lancamento)
-
-        await context.bot.send_message(chat_id, "Lançamento salvo no banco de dados.")
         
         resultado = (
-             f"**Processamento Concluído**\n"
-             f"**Tipo de Transação:** `{data.get('tipo_transacao', 'N/A')}`\n"
-
-         )
+            f"**Transação Pronta para Salvar:**\n\n"
+            f"**Valor:** R$ {abs(valor_float):.2f}\n"
+            f"**Descrição:** {descricao}\n"
+            f"**Categoria:** {categoria}\n"
+            f"**Data:** {conversation_state[chat_id]['data']['data_lancamento']}\n"
+            f"**Tipo:** {data.get('tipo_transacao', 'GASTO')}\n\n"
+            f"Digite **'sim'** para confirmar ou corrija alguma informação."
+        )
         await context.bot.send_message(chat_id, resultado, parse_mode='Markdown')
-
 
     except (json.JSONDecodeError, AttributeError, Exception) as e:
         resultado = (
-             "**Erro de Estrutura ou pra salvar no Cofre:**\n"
-             f"Detalhes do Erro: {e}\nResposta Inicial: {response.text[:100]}..."
+             "**Erro ao processar:**\n"
+             f"Detalhes: {e}\n\n"
+             f"Tente novamente com mais detalhes (ex: '20 reais padaria')"
          )
         await context.bot.send_message(chat_id, resultado)
 
 conversation_state = {}
+conversation_history = {}  # Armazena histórico de mensagens por chat_id
 
 
 def parse_value_from_text(text: str):
@@ -218,12 +262,61 @@ def parse_value_from_text(text: str):
 
 
 async def message_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handler unificado para texto: detecta valores puros e inicia fluxo de follow-up."""
+    """Handler unificado para texto com contexto completo."""
     chat_id = update.message.chat_id
     text = (update.message.text or "").strip()
 
+    # Verificar se é uma confirmação (sim/não)
+    if text.lower() in ['sim', 's', 'ok', 'confirmar', 'confirma', 'yes']:
+        state = conversation_state.get(chat_id)
+        if state and state.get('pending_save'):
+            # SALVAR NO BANCO AGORA
+            telegram_id_str = str(chat_id)
+            usuario = usuarios_collection.find_one_and_update(
+                { "telegram_id": telegram_id_str },
+                { "$setOnInsert": { 
+                    "telegram_id": telegram_id_str, 
+                    "data_captura": datetime.datetime.now(datetime.timezone.utc)
+                }},
+                upsert=True,
+                return_document=True
+            )
+            
+            data_saved = state['data']
+            novo_lancamento = {
+                "id_usuario": usuario['_id'],
+                "descricao": data_saved['descricao'],
+                "valor": data_saved['valor'],
+                "categoria": data_saved['categoria'],
+                "data_lancamento": datetime.datetime.now(datetime.timezone.utc)
+            }
+            
+            lancamentos_collection.insert_one(novo_lancamento)
+            
+            await context.bot.send_message(
+                chat_id, 
+                f"**Transação salva com sucesso!**\n\n"
+                f"Lançamento registrado no banco de dados."
+            )
+            
+            # Limpar estado e histórico
+            conversation_state.pop(chat_id, None)
+            conversation_history.pop(chat_id, None)
+            return
+        else:
+            await context.bot.send_message(chat_id, "Não há transação pendente para confirmar. Envie uma nova despesa!")
+            return
+    
+    # Verificar se é uma negação
+    if text.lower() in ['não', 'nao', 'n', 'cancelar', 'cancela', 'no']:
+        conversation_state.pop(chat_id, None)
+        conversation_history.pop(chat_id, None)
+        await context.bot.send_message(chat_id, "Transação cancelada. Envie uma nova quando quiser!")
+        return
+    
+    # Verificar se é uma correção/continuação de fluxo guiado
     state = conversation_state.get(chat_id)
-    if state:
+    if state and not state.get('pending_save'):  # Fluxo guiado antigo
         etapa = state.get('etapa')
         if etapa == 'ask_category':
             state['categoria'] = text
@@ -245,20 +338,9 @@ async def message_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 config=types.GenerateContentConfig(system_instruction=state.get('system_prompt'))
             )
             await handle_gemini_response(update, context, response)
-            conversation_state.pop(chat_id, None)
             return
 
-    val = parse_value_from_text(text)
-    if val is not None and len(text.split()) <= 4:
-        
-        conversation_state[chat_id] = {
-            'etapa': 'ask_category',
-            'valor': val,
-            'system_prompt': SYSTEM_PROMPT
-        }
-        await context.bot.send_message(chat_id, f"Entendi, você registrou R$ {val:.2f}. Qual categoria sugere para essa transação?")
-        return
-
+    # Fluxo normal: processar com contexto
     await process_text_message(update, context)
 
 
@@ -271,9 +353,10 @@ def main():
     application = Application.builder().token(TELEGRAM_TOKEN).build()
 
     application.add_handler(CommandHandler("start", start_command))
+    application.add_handler(CommandHandler("senha", senha_command))
+    application.add_handler(CommandHandler("limpar", limpar_command))
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, message_handler))
     application.add_handler(MessageHandler(filters.PHOTO, process_photo_message))
-    application.add_handler(CommandHandler("senha", senha_command))
 
     print("Bot de Análise ONLINE. Iniciando polling...")
     application.run_polling(poll_interval=3)

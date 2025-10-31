@@ -25,6 +25,14 @@ MongoClient.connect(MONGO_URI)
   .then(client => {
     console.log('✅ Conectado ao MongoDB Atlas!');
     db = client.db('Finchat');
+    
+    // Confia no proxy (se usar ALB/Load Balancer)
+    app.set('trust proxy', true);
+    
+    // Iniciar servidor somente após conectar ao MongoDB
+    app.listen(PORT, () => {
+      console.log(`🚀 Servidor rodando em http://localhost:${PORT}`);
+    });
   })
   .catch(error => {
     console.error('❌ Erro ao conectar no MongoDB:', error);
@@ -54,6 +62,11 @@ const getUserFromToken = async (token) => {
   return null;
 };
 
+// Health check endpoint
+app.get('/health', (req, res) => {
+  res.json({ status: 'ok', database: db ? 'connected' : 'disconnected' });
+});
+
 // Routes para servir páginas HTML
 app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, '../frontend/login.html'));
@@ -65,10 +78,6 @@ app.get('/login.html', (req, res) => {
 
 app.get('/cadastro.html', (req, res) => {
   res.sendFile(path.join(__dirname, '../frontend/cadastro.html'));
-});
-
-app.get('/esqueceu-senha.html', (req, res) => {
-  res.sendFile(path.join(__dirname, '../frontend/esqueceu-senha.html'));
 });
 
 // POST /cadastro - Criar nova conta
@@ -276,9 +285,4 @@ app.post('/logout', async (req, res) => {
     console.error('Erro no logout:', error);
     res.status(500).json({ erro: 'Erro ao fazer logout' });
   }
-});
-
-// Iniciar servidor
-app.listen(PORT, () => {
-  console.log(`🚀 Servidor rodando em http://localhost:${PORT}`);
 });

@@ -1,0 +1,160 @@
+/* style.css */
+
+/* Variáveis de Cores e Estilo */
+:root {
+    --cor-primaria: #007bff; /* Verde Principal (Aproximado do botão 'Entrar') */
+    --cor-texto-principal: #333333;
+    --cor-fundo: #f4f7f9; /* Fundo cinza claro */
+    --cor-card-fundo: #ffffff;
+    --cor-borda-input: #e0e0e0;
+    --sombra-card: 0 4px 12px rgba(0, 0, 0, 0.08); /* Sombra suave do dashboard */
+    --radius-borda: 12px;
+    --fonte-principal: 'Inter', sans-serif;
+}
+
+/* Estilos Globais */
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    font-family: var(--fonte-principal);
+    background-color: var(--cor-fundo);
+    color: var(--cor-texto-principal);
+    display: flex;
+    flex-direction: column; /* Necessário para alinhar o logo acima do card */
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    padding: 20px;
+}
+
+.container {
+    width: 100%;
+    max-width: 400px; /* Limitando a largura para o layout de página única */
+    text-align: center;
+}
+
+.logo {
+    font-size: 2.5rem;
+    font-weight: 700;
+    margin-bottom: 30px;
+    color: #007bff;
+}
+
+/* Estilo do Card (Formulário) */
+.card {
+    background-color: var(--cor-card-fundo);
+    padding: 30px;
+    border-radius: var(--radius-borda);
+    box-shadow: var(--sombra-card);
+    width: 100%;
+}
+
+.card h2 {
+    font-size: 1.5rem;
+    font-weight: 600;
+    margin-bottom: 25px;
+    text-align: left;
+}
+
+.form-group {
+    margin-bottom: 15px;
+    text-align: left;
+}
+
+.input-campo {
+    width: 100%;
+    padding: 12px 15px;
+    border: 1px solid var(--cor-borda-input);
+    border-radius: 8px;
+    font-size: 1rem;
+    font-family: var(--fonte-principal);
+    transition: border-color 0.3s;
+}
+
+.input-campo:focus {
+    outline: none;
+    border-color: var(--cor-primaria);
+}
+
+/* Estilo do Botão */
+.btn {
+    display: inline-block;
+    width: 100%;
+    padding: 12px 20px;
+    font-size: 1rem;
+    font-weight: 600;
+    color: white;
+    background-color: #007bff;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background-color 0.3s;
+    text-decoration: none;
+    text-align: center;
+}
+
+.btn:hover {
+    background-color: #2200a8; 
+}
+
+.link-ajuda {
+    display: block;
+    margin-top: 15px;
+    font-size: 0.9rem;
+    color: var(--cor-texto-principal);
+    text-decoration: none;
+    opacity: 0.7;
+    text-align: left;
+    transition: opacity 0.3s;
+}
+
+.link-ajuda:hover {
+    opacity: 1;
+}
+
+
+.switch-form-link {
+    font-size: 0.9rem;
+    margin-top: 20px;
+    text-align: center;
+}
+
+.switch-form-link a {
+    color: var(--cor-primaria);
+    text-decoration: none;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+@media (max-width: 768px) {
+
+    body {
+        background-color: #ffffff; 
+        padding: 10px;
+    }
+
+    .container {
+        max-width: 100%;
+        padding: 0; 
+    }
+
+    .card {
+        background-color: transparent; 
+        box-shadow: none; 
+        border-radius: 0; 
+        padding: 20px 15px; 
+    }
+
+    .logo {
+        margin-bottom: 20px;
+        font-size: 2.2rem; 
+
+    .card h2 {
+        text-align: center; 
+        margin-bottom: 20px;
+    }
+}}

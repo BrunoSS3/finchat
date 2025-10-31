@@ -1,96 +1,68 @@
-# Finchat Backend - Node.js
+# Finchat Backend - Servidor de Autenticação
 
-Backend de autenticação para o projeto Finchat usando Node.js, Express e MongoDB.
+Backend Node.js + Express + MongoDB para o sistema Finchat.
 
-## Instalação
+## 🚀 Como Iniciar
 
+### Opção 1: Usando o script PowerShell (Recomendado)
 ```powershell
-cd backend
-npm install
+powershell -ExecutionPolicy Bypass -File start.ps1
 ```
 
-## Configuração
+### Opção 2: Manualmente
+```powershell
+cd backend
+node server.js
+```
+
+## 📋 Pré-requisitos
+
+- Node.js 18+ instalado
+- MongoDB Atlas configurado
+- Arquivo `.env` configurado (veja abaixo)
+
+## ⚙️ Configuração
 
 Crie um arquivo `.env` na pasta `backend` com:
 
-```
-MONGO_URI=sua_connection_string_mongodb
+```env
+MONGO_URI=mongodb+srv://usuario:senha@cluster.mongodb.net/?appName=Cluster0
 PORT=5000
 ```
 
-## Executar
+## 📦 Instalação de Dependências
 
 ```powershell
-# Modo desenvolvimento (com auto-reload)
-npm run dev
-
-# Modo produção
-npm start
+npm install
 ```
 
-O servidor estará disponível em `http://localhost:5000`
+## 🔍 Endpoints Disponíveis
 
-## Endpoints
+### Autenticação
+- `POST /cadastro` - Criar nova conta
+- `POST /login` - Fazer login
+- `POST /logout` - Fazer logout
+- `GET /me` - Obter dados do usuário autenticado
 
-### POST /cadastro
-Criar nova conta de usuário
+### Lançamentos
+- `GET /lancamentos` - Obter lançamentos do usuário
 
-**Body:**
-```json
-{
-  "nome": "Nome Completo",
-  "email": "email@example.com",
-  "senha": "senha123",
-  "confirma_senha": "senha123"
-}
-```
+### Páginas
+- `GET /` - Página de login
+- `GET /login.html` - Página de login
+- `GET /cadastro.html` - Página de cadastro
 
-### POST /login
-Fazer login
+### Utilitários
+- `GET /health` - Health check do servidor
 
-**Body:**
-```json
-{
-  "email": "email@example.com",
-  "senha": "senha123"
-}
-```
+## 🔐 Segurança
 
-**Response:**
-```json
-{
-  "token": "uuid-token",
-  "usuario": { ... },
-  "lancamentos": [ ... ]
-}
-```
+- Senhas são hasheadas com bcrypt
+- Tokens de sessão (UUID v4) com expiração de 7 dias
+- CORS habilitado
+- Trust proxy configurado para uso com load balancers
 
-### GET /me
-Obter dados do usuário autenticado
+## 📝 Status
 
-**Headers:**
-```
-Authorization: Bearer {token}
-```
-
-### GET /lancamentos
-Obter lançamentos do usuário
-
-**Headers:**
-```
-Authorization: Bearer {token}
-```
-
-### POST /logout
-Fazer logout
-
-**Headers:**
-```
-Authorization: Bearer {token}
-```
-
-## Páginas HTML
-
-- `/` ou `/login.html` - Página de login
-- `/cadastro.html` - Página de cadastro
-- `/esqueceu-senha.html` - Página de recuperação de senha
+✅ Servidor rodando em: http://localhost:5000
+✅ Conectado ao MongoDB Atlas
