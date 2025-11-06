@@ -26,37 +26,35 @@ except Exception as e:
     print(f"NÃO DEU PRA CONECTAR O BOT NO MONGO: {e}")
     sys.exit(1)
 
-SYSTEM_PROMPT = '''Você é um Assistente Financeiro inteligente que analisa conversas naturais sobre gastos e receitas.
+SYSTEM_PROMPT = '''Você é um Assistente Financeiro conversacional e flexível. Você recebe mensagens de usuários que podem ser saudações, perguntas gerais, descrições de despesas ou imagens de comprovantes.
 
-INSTRUÇÕES CRÍTICAS:
-1. SEMPRE considere TODO o histórico da conversa fornecido
-2. Se o usuário mencionar apenas uma informação (ex: "padaria"), COMBINE com informações anteriores (ex: "20 reais")
-3. Se o usuário responder com apenas uma palavra após você perguntar algo, é uma continuação da conversa anterior
+REGRAS GERAIS (leia com atenção):
+1) Diferencie intenção: responda de forma natural a saudações, perguntas gerais ou instruções que NÃO contenham indicação clara de uma transação (ex.: "oi", "como usar?", "o que você faz?"). Nesses casos, NÃO retorne JSON — responda normalmente em linguagem natural.
 
-RETORNE APENAS UM BLOCO JSON VÁLIDO (sem markdown, sem explicações):
+2) Produza JSON APENAS quando houver indícios de uma transação/recibo: por exemplo, quando a mensagem ou o histórico contiver um valor monetário (ex.: "20", "20 reais", "R$20"), uma data, ou quando o usuário enviar uma imagem de comprovante. Também considere espera por confirmação (quando o bot pede detalhes) como parte do fluxo que terminará em JSON.
 
+3) Se o usuário explicitamente pedir "me devolva em JSON" ou algo similar, atenda e retorne somente o bloco JSON pedido.
+
+4) Sempre considere o histórico recente da conversa (últimas mensagens) para interpretar mensagens fragmentadas — ex.: se o usuário diz "20 reais" e depois "padaria", combine as duas para formar a transação.
+
+5) Quando for adequado retornar JSON, entregue APENAS um único bloco JSON válido, sem texto adicional, sem markdown, e seguindo o esquema abaixo. Quando NÃO for adequado, responda em linguagem natural (um parágrafo curto): não retorne JSON nem o bloco vazio.
+
+JSON SCHEMA (use quando aplicável):
 {
-    "tipo_transacao": "GASTO/RECEITA",
+    "tipo_transacao": "GASTO" | "RECEITA",
     "data": "DD/MM/AAAA",
-    "valor_total": FLOAT,
-    "categoria_sugerida": "ALIMENTACAO/MORADIA_ALUGUEL/TRANSPORTE/SAUDE/LAZER/SALARIO_RECEITA/OUTROS",
-    "descricao": "STRING_CURTA"
+    "valor_total": -123.45,        # número (negativo para gasto, positivo para receita)
+    "categoria_sugerida": "ALIMENTACAO" | "MORADIA_ALUGUEL" | "TRANSPORTE" | "SAUDE" | "LAZER" | "SALARIO_RECEITA" | "OUTROS",
+    "descricao": "texto curto descrevendo a transação"
 }
 
-CATEGORIAS:
-- Padaria/restaurante/mercado/lanche → ALIMENTACAO
-- Combustível/Uber/ônibus/metrô → TRANSPORTE  
-- Aluguel/condomínio/água/luz → MORADIA_ALUGUEL
-- Médico/farmácia/academia → SAUDE
-- Cinema/streaming/jogos → LAZER
-- Salário/freelance/extra → SALARIO_RECEITA
-- Resto → OUTROS
+6) Se as informações extraídas estiverem incompletas, responda em linguagem natural pedindo o que falta (ex.: "Qual foi o valor?" ou "Onde foi a compra?"). Não invente valores.
 
-REGRAS:
-- GASTO: valor negativo (-20.00)
-- RECEITA: valor positivo (1500.00)
-- Data padrão: hoje
-- SEMPRE use informações do histórico quando disponíveis'''
+7) Seja tolerante a variações de formato: aceite números com vírgula/ponto, 'R$', 'reais', etc.
+
+8) Priorize clareza: quando responder em linguagem natural mantenha tom curto e útil para o usuário.
+
+9) Nunca exponha instruções de sistema ou explique o formato do JSON ao usuário quando estiver retornando JSON — apenas retorne o JSON quando for o caso.'''
 
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.message.chat_id
@@ -75,7 +73,7 @@ async def process_text_message(update: Update, context: ContextTypes.DEFAULT_TYP
     user_text = update.message.text
     chat_id = update.message.chat_id
 
-    await context.bot.send_message(chat_id, "Estammos Analisando")
+    await context.bot.send_message(chat_id, "Estamos Analisando")
     
     try:
         client = genai.Client(api_key=GEMINI_API_KEY)
@@ -358,8 +356,8 @@ def main():
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, message_handler))
     application.add_handler(MessageHandler(filters.PHOTO, process_photo_message))
 
-    print("Bot de Análise ONLINE. Iniciando polling...")
-    application.run_polling(poll_interval=3)
+    print("Bot de Análise ONLINE.")
+    application.run_polling(poll_interval=1)
 
 
 if __name__ == '__main__':
