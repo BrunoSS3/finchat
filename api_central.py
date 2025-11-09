@@ -8,13 +8,10 @@ from dotenv import load_dotenv
 load_dotenv() 
 app = Flask(__name__)
 
-# 🚨🚨 CHAVES SECRETAS (Para evitar 'NoneType' no Flask) 🚨🚨
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN", "SEU_TOKEN_PADRAO")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "SUA_CHAVE_PADRAO")
 
-# --- ROTA DE GUERRA: O WEBHOOK ---
 
-# O Telegram envia a mensagem do usuário para este endereço
 @app.route('/webhook', methods=['POST'])
 def webhook():
     # 1. Pega os dados que o Telegram enviou (DESCOMENTADO!)

@@ -1,18 +1,15 @@
-/* style.css */
 
-/* Variáveis de Cores e Estilo */
 :root {
-    --cor-primaria: #007bff; /* Verde Principal (Aproximado do botão 'Entrar') */
+    --cor-primaria: #007bff;
     --cor-texto-principal: #333333;
-    --cor-fundo: #f4f7f9; /* Fundo cinza claro */
+    --cor-fundo: #f4f7f9;
     --cor-card-fundo: #ffffff;
     --cor-borda-input: #e0e0e0;
-    --sombra-card: 0 4px 12px rgba(0, 0, 0, 0.08); /* Sombra suave do dashboard */
+    --sombra-card: 0 4px 12px rgba(0, 0, 0, 0.08);
     --radius-borda: 12px;
     --fonte-principal: 'Inter', sans-serif;
 }
 
-/* Estilos Globais */
 * {
     box-sizing: border-box;
     margin: 0;
@@ -24,7 +21,7 @@ body {
     background-color: var(--cor-fundo);
     color: var(--cor-texto-principal);
     display: flex;
-    flex-direction: column; /* Necessário para alinhar o logo acima do card */
+    flex-direction: column;
     justify-content: center;
     align-items: center;
     min-height: 100vh;
@@ -33,7 +30,7 @@ body {
 
 .container {
     width: 100%;
-    max-width: 400px; /* Limitando a largura para o layout de página única */
+    max-width: 400px;
     text-align: center;
 }
 
@@ -44,7 +41,6 @@ body {
     color: #007bff;
 }
 
-/* Estilo do Card (Formulário) */
 .card {
     background-color: var(--cor-card-fundo);
     padding: 30px;
@@ -80,7 +76,6 @@ body {
     border-color: var(--cor-primaria);
 }
 
-/* Estilo do Botão */
 .btn {
     display: inline-block;
     width: 100%;

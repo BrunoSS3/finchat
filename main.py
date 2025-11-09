@@ -1,4 +1,9 @@
-﻿import os
+﻿# Autenticação
+# Enviar email de verificação
+# Login
+# Recuperação De Senha
+
+import os
 import sys
 import json
 from dotenv import load_dotenv
@@ -8,13 +13,16 @@ from google import genai
 from google.genai import types
 from io import BytesIO 
 from pymongo import MongoClient 
+from datetime import date
 import datetime
+
 
 
 load_dotenv()
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 MONGO_URI = os.getenv("MONGO_URI")
+
     
 try:
     client = MongoClient(MONGO_URI)
@@ -87,7 +95,7 @@ async def process_text_message(update: Update, context: ContextTypes.DEFAULT_TYP
             conversation_history[chat_id] = conversation_history[chat_id][-10:]
         
         context_text = "\n".join(conversation_history[chat_id][-5:]) 
-        full_prompt = f"Histórico da conversa:\n{context_text}\n\nPROCESSE A ÚLTIMA MENSAGEM DO USUÁRIO CONSIDERANDO TODO O CONTEXTO ACIMA."
+        full_prompt = f"Histórico da conversa:\n{context_text}\nnData atual: {today_str}\n\nPROCESSE A ÚLTIMA MENSAGEM DO USUÁRIO CONSIDERANDO TODO O CONTEXTO ACIMA."
 
         response = client.models.generate_content(
             model='gemini-2.5-flash',
@@ -186,10 +194,21 @@ async def handle_gemini_response(update: Update, context: ContextTypes.DEFAULT_T
         json_str = response.text.strip().replace('```json', '').replace('```', '').strip()
         data = json.loads(json_str)
         
-        # Verificar se tem informações mínimas
+
         valor = data.get('valor_total', 0)
         descricao = data.get('descricao', 'N/A')
         categoria = data.get('categoria_sugerida', 'OUTROS')
+        tipo = data.get('tipo_transacao')
+
+        if not tipo or tipo.upper() not in ('GASTO', 'RECEITA'):
+            last_msgs = "\n".join(conversation_history.get(chat_id, [])[-5:]) if conversation_history.get(chat_id) else ""
+            check_text = (str(descricao) + "\n" + last_msgs).lower()
+            income_keywords = ['salário', 'salario', 'receita', 'deposito', 'depósito', 'pagamento', 'pago', 'recebi', 'entrada']
+            if any(k in check_text for k in income_keywords):
+                tipo = 'RECEITA'
+            else:
+                tipo = 'GASTO'
+        data['tipo_transacao'] = tipo
         
         # Se falta informação crítica, perguntar
         if not valor or valor == 0 or descricao == 'N/A' or categoria == 'OUTROS':
@@ -209,8 +228,11 @@ async def handle_gemini_response(update: Update, context: ContextTypes.DEFAULT_T
         except ValueError:
             valor_float = 0.0
 
+        # Ajustar sinal conforme tipo
         if data.get('tipo_transacao') == 'GASTO' and valor_float > 0:
             valor_float = -valor_float
+        if data.get('tipo_transacao') == 'RECEITA' and valor_float < 0:
+            valor_float = abs(valor_float)
         
         # Armazenar temporariamente para confirmação
         conversation_state[chat_id] = {
@@ -243,8 +265,16 @@ async def handle_gemini_response(update: Update, context: ContextTypes.DEFAULT_T
          )
         await context.bot.send_message(chat_id, resultado)
 
+def time_brazil_format(data):
+    separar_hora = str(data).split('-')
+    data_formated = f"{separar_hora[2]}/{separar_hora[1]}/{separar_hora[0]}"
+    return data_formated
+
 conversation_state = {}
-conversation_history = {}  # Armazena histórico de mensagens por chat_id
+conversation_history = {}
+data_atual = date.today()
+today_str = time_brazil_format(data_atual)
+
 
 
 def parse_value_from_text(text: str):
