@@ -1,0 +1,24 @@
+# --- Frameworks principais ---
+fastapi==0.115.0
+uvicorn==0.30.1
+
+# --- Banco de dados ---
+pymongo==4.10.1
+
+# --- Segurança e senhas ---
+passlib[bcrypt]==1.7.4
+
+# --- Ambiente e variáveis ---
+python-dotenv==1.0.1
+
+# --- Telegram Bot ---
+python-telegram-bot==21.6
+
+# --- Google Gemini API (genai) ---
+google-genai==0.2.2
+
+# --- Utilidades gerais ---
+requests==2.32.3
+
+# --- Datas e formatação ---
+pytz==2024.2

@@ -12,9 +12,10 @@ from telegram.ext import Application, CommandHandler, MessageHandler, filters, C
 from google import genai
 from google.genai import types
 from io import BytesIO 
-from pymongo import MongoClient 
+from pymongo import MongoClient
 from datetime import date
 import datetime
+from pymongo import MongoClient, ReturnDocument
 
 
 
@@ -111,32 +112,63 @@ async def process_text_message(update: Update, context: ContextTypes.DEFAULT_TYP
             f"Erro na comunicação com o serviço Gemini. Detalhes: {e}"
         )
 
-async def senha_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Comando para definir a senha de acesso do usuário."""
+# Em main.py
+
+async def vincular_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Conecta o telegram_id a uma conta de e-mail existente via código."""
     chat_id = str(update.message.chat_id)
+
     try:
-        senha = context.args[0]
-
-        if len(senha) < 4:
-            await update.message.reply_text("Senha muito curta. Use pelo menos 4 dígitos. Ex: /senha 1234")
-            return
-
-        usuarios_collection.update_one(
-            { "telegram_id": chat_id },
-            { "$set": { "senha": senha, "telegram_id": chat_id } },
-            upsert=True
-        )
-
-        await update.message.reply_text(
-            f"Sua senha foi salva com sucesso: {senha}\n\n"
-            f"IMPORTANTE: O seu identificador (login) é este número:\n\n"
-            f"`{chat_id}`\n\n"
-            f"Use este número e a senha para acessar o site.",
-            parse_mode='Markdown'
-        )
-
+        codigo = context.args[0]
     except (IndexError, TypeError):
-        await update.message.reply_text("Use: /senha SUA_SENHA (ex: /senha 1234)")
+        await update.message.reply_text("Uso incorreto. Envie: /vincular SEU_CODIGO (ex: /vincular 123456)")
+        return
+
+    if not codigo.isdigit() or len(codigo) != 6:
+        await update.message.reply_text("Código inválido. Deve ser um número de 6 dígitos.")
+        return
+
+    # 1. Verifica se este telegram_id JÁ está vinculado
+    usuario_telegram = usuarios_collection.find_one({"telegram_id": chat_id})
+    if usuario_telegram:
+        await update.message.reply_text(f"Este chat do Telegram já está vinculado à conta: {usuario_telegram.get('email')}")
+        return
+
+    # 2. Busca o usuário pelo código E APLICA A CORREÇÃO DE LEITURA
+    try:
+        usuario_para_vincular = usuarios_collection.find_one_and_update(
+            { "codigo_verificacao": codigo }, # Critério de busca
+            {
+                "$set": { 
+                    "telegram_id": chat_id, # ADICIONA O ID DO TELEGRAM
+                    "email_verificado": True,
+                    "data_verificacao_telegram": datetime.datetime.now(datetime.timezone.utc)
+                },
+                "$unset": { "codigo_verificacao": "" } # Remove o código (só pode usar 1 vez)
+            },
+            return_document=ReturnDocument.AFTER # <-- ESTA É A CORREÇÃO CRÍTICA
+        )
+    except Exception as e:
+        print(f"Erro ao buscar/atualizar código: {e}")
+        await update.message.reply_text("Ocorreu um erro interno no banco de dados. Tente novamente.")
+        return
+
+    if usuario_para_vincular:
+        # Sucesso!
+        email_vinculado = usuario_para_vincular.get('email')
+        # CORRIGINDO O '\S' DA SUA MENSAGEM (que vimos no log de erro anterior)
+        mensagem_sucesso = (
+            f"✅ Sucesso!\nSua conta do Telegram foi vinculada com sucesso ao e-mail: **{email_vinculado}**.\n\n"
+            "Agora você pode enviar suas despesas por aqui!"
+        )
+        await update.message.reply_text(mensagem_sucesso, parse_mode='Markdown')
+
+        # Limpar histórico para começar do zero
+        conversation_history.pop(int(chat_id), None)
+        conversation_state.pop(int(chat_id), None)
+    else:
+        # Código não encontrado
+        await update.message.reply_text("❌ Código de verificação inválido ou já utilizado. Verifique seu e-mail ou tente se cadastrar novamente no site.")
 
 async def limpar_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Limpa o histórico de conversas do usuário."""
@@ -275,20 +307,6 @@ conversation_history = {}
 data_atual = date.today()
 today_str = time_brazil_format(data_atual)
 
-
-
-def parse_value_from_text(text: str):
-    import re
-    m = re.search(r"(\d+[\.,]?\d*)", text)
-    if not m:
-        return None
-    v = m.group(1).replace(',', '.')
-    try:
-        return float(v)
-    except:
-        return None
-
-
 async def message_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handler unificado para texto com contexto completo."""
     chat_id = update.message.chat_id
@@ -381,8 +399,9 @@ def main():
     application = Application.builder().token(TELEGRAM_TOKEN).build()
 
     application.add_handler(CommandHandler("start", start_command))
-    application.add_handler(CommandHandler("senha", senha_command))
+    application.add_handler(CommandHandler("vincular", vincular_command))
     application.add_handler(CommandHandler("limpar", limpar_command))
+    
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, message_handler))
     application.add_handler(MessageHandler(filters.PHOTO, process_photo_message))
 

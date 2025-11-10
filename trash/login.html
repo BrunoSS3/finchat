@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Finchat | Login</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    
+    <link rel="stylesheet" href="cadastro-login.css">
+</head>
+<body>
+
+<div class="container">
+    <div class="logo">Finchat</div>
+
+    <div class="card">
+        <h2>Login</h2>
+        <div id="mensagem" style="display:none; padding:10px; margin-bottom:15px; border-radius:5px;"></div>
+        <form id="formLogin" action="/login" method="POST">
+            <div class="form-group">
+                <input type="email" class="input-campo" name="email" placeholder="E-mail" required>
+            </div>
+            <div class="form-group">
+                <input type="password" class="input-campo" name="senha" placeholder="Senha" required>
+            </div>
+            <button type="submit" class="btn">Entrar</button>
+            <a href="esqueceu-senha.html" class="link-ajuda">Esqueceu a senha?</a>
+            
+            <div class="switch-form-link">
+                Não tem conta? <a href="cadastro.html">Cadastre-se</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+    const API_URL = "http://127.0.0.1:8000"; // <- URL do seu backend FastAPI
+
+    document.getElementById("formLogin").addEventListener("submit", async (event) => {
+      event.preventDefault();
+
+      const email = document.querySelector("input[name='email']").value;
+      const senha = document.querySelector("input[name='senha']").value;
+      try {
+        const resposta = await fetch(`${API_URL}/login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, senha })
+        });
+
+        const data = await resposta.json();
+
+        if (resposta.ok) {
+          document.getElementById("mensagem").textContent = data.mensagem;
+        } else {
+          document.getElementById("mensagem").textContent = data.detail || "Erro ao fazer login.";
+        }
+      } catch (err) {
+        document.getElementById("mensagem").textContent = "Erro de conexão com o servidor.";
+      }
+    });
+</script>
+
+</body>
+</html>
