@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Login FinChat</title>
+</head>
+<body>
+  <h2>Cadastro FinChat</h2>
+  <form id="cadastroForm">
+    <label>Email:</label><br />
+    <input type="email" id="email" required /><br /><br />
+    <label>Senha:</label><br />
+    <input type="password" id="senha" required /><br /><br />
+    <button type="submit">Cadastrar</button>
+  </form>
+
+  <p id="resposta"></p>
+
+  <a href="login.html">Já tem uma conta? Faça login</a>
+
+  <script>
+  const API_URL = "http://127.0.0.1:8000"; // URL do backend FastAPI
+
+  document.getElementById("cadastroForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    const email = document.getElementById("email").value;
+    const senha = document.getElementById("senha").value;
+
+    try {
+      const resposta = await fetch(`${API_URL}/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, senha })
+      });
+
+      const data = await resposta.json();
+
+      if (resposta.ok) {
+        localStorage.setItem("token", data.token);
+        // Redirect to the dashboard served by the API origin
+        window.location.href = `${API_URL}/frontend/app/dashboard.html`;
+      } else {
+        document.getElementById("resposta").textContent =
+          data.detail || "E-mail ou senha incorretos.";
+      }
+    } catch (err) {
+      document.getElementById("resposta").textContent = "Erro de conexão com o servidor.";
+    }
+  });
+</script>
+</body>
+</html>

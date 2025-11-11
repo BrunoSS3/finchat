@@ -17,6 +17,8 @@
 
   <p id="resposta"></p>
 
+  <a href="cadastro.html">Cadastrar-se</a>
+
   <script>
   const API_URL = "http://127.0.0.1:8000"; // URL do backend FastAPI
 
@@ -37,7 +39,8 @@
 
       if (resposta.ok) {
         localStorage.setItem("token", data.token);
-        window.location.href = "./app/dashboard.html";
+        // Redirect to the dashboard served by the API origin
+        window.location.href = `http://127.0.0.1:5500/frontend/app/dashboard.html`;
       } else {
         document.getElementById("resposta").textContent =
           data.detail || "E-mail ou senha incorretos.";

@@ -1,4 +1,77 @@
-﻿# Autenticação
+﻿from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+import threading
+import auth_api
+import finance_api
+import os
+
+app = FastAPI(title="FinChat Combined API")
+
+# Configure CORS (allow local testing/frontends)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Serve frontend static files so the UI can be opened from the same origin
+if os.path.isdir("Cadastro"):
+    app.mount("/cadastro", StaticFiles(directory="Cadastro"), name="cadastro")
+if os.path.isdir("frontend"):
+    app.mount("/frontend", StaticFiles(directory="frontend"), name="frontend")
+
+
+# Copy routes from the sub-apps so all endpoints are available under this main app
+def include_app_routes(source_app):
+    # copy the route objects into this app's router
+    for r in source_app.routes:
+        app.router.routes.append(r)
+
+
+include_app_routes(auth_api.app)
+include_app_routes(finance_api.app)
+
+
+@app.get("/healthz")
+def healthz():
+    return {"status": "ok"}
+
+
+# Start Telegram bot in background when FastAPI starts (so uvicorn main:app also runs the bot)
+@app.on_event("startup")
+async def start_telegram_bot_background():
+    if not TELEGRAM_TOKEN or not GEMINI_API_KEY:
+        print("Telegram bot not started: TELEGRAM_TOKEN or GEMINI_API_KEY missing")
+        return
+
+    print("Iniciando bot do Telegram em background (async)...")
+
+    from telegram.ext import Application, CommandHandler, MessageHandler, filters
+
+    # Criar a aplicação do bot
+    app_bot = Application.builder().token(TELEGRAM_TOKEN).build()
+
+    # Registrar handlers
+    app_bot.add_handler(CommandHandler("start", start_command))
+    app_bot.add_handler(CommandHandler("vincular", vincular_command))
+    app_bot.add_handler(CommandHandler("limpar", limpar_command))
+    app_bot.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, message_handler))
+    app_bot.add_handler(MessageHandler(filters.PHOTO, process_photo_message))
+
+    # CORREÇÃO: Inicializar e startar o bot sem criar novo loop
+    await app_bot.initialize()
+    await app_bot.start()
+    await app_bot.updater.start_polling()
+    
+    print("✅ Bot do Telegram iniciado com sucesso!")
+
+@app.on_event("shutdown")
+async def stop_telegram_bot():
+    print("Parando bot do Telegram...")
+# Autenticação
 # Enviar email de verificação
 # Login
 # Recuperação De Senha

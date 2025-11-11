@@ -199,9 +199,17 @@ async function carregarUsuario() {
     }
 
     const data = await res.json();
+
+    // Atualizar box de info (embaixo)
     document.getElementById("nome").textContent = data.nome;
     document.getElementById("email").textContent = data.email;
     document.getElementById("avatar").src = data.avatar;
+
+    // Atualizar sidebar (em cima)
+    document.querySelector('.user-name').textContent = data.nome;
+    document.querySelector('.user-email').textContent = data.email;
+    document.querySelector('.user-avatar').src = data.avatar;
+
   } catch (err) {
     console.error(err);
     alert("Sessão expirada. Faça login novamente.");
@@ -209,7 +217,84 @@ async function carregarUsuario() {
   }
 }
 
+async function carregarResumo() {
+  const token = localStorage.getItem("token");
+  if (!token) return;
+
+  try {
+    const res = await fetch(`${API_URL}/resumo`, {
+      headers: { "Authorization": `Bearer ${token}` }
+    });
+
+    if (!res.ok) throw new Error("Erro ao carregar resumo");
+
+    const data = await res.json();
+    
+    // Atualizar os cards de resumo
+    document.querySelector('.summary-card:nth-child(1) .card-value').textContent = 
+      `R$ ${data.saldo.toFixed(2).replace('.', ',')}`;
+    
+    document.querySelector('.summary-card:nth-child(2) .card-value').textContent = 
+      `R$ ${data.receitas.toFixed(2).replace('.', ',')}`;
+    
+    document.querySelector('.summary-card:nth-child(3) .card-value').textContent = 
+      `R$ ${Math.abs(data.despesas).toFixed(2).replace('.', ',')}`;
+    
+  } catch (err) {
+    console.error("Erro ao carregar resumo:", err);
+  }
+}
+
+async function carregarTransacoes() {
+  const token = localStorage.getItem("token");
+  if (!token) return;
+
+  try {
+    const res = await fetch(`${API_URL}/lancamentos`, {
+      headers: { "Authorization": `Bearer ${token}` }
+    });
+
+    if (!res.ok) throw new Error("Erro ao carregar transações");
+
+    const transacoes = await res.json();
+    
+    const lista = document.querySelector('.transaction-list');
+    lista.innerHTML = ''; // Limpar lista mockada
+    
+    // Pegar apenas as 5 últimas
+    const ultimas5 = transacoes.slice(0, 5);
+    
+    ultimas5.forEach(t => {
+      const tipo = t.tipo === 'RECEITA' ? 'income' : 'expense';
+      const sinal = t.tipo === 'RECEITA' ? '+' : '-';
+      const cor = t.tipo === 'RECEITA' ? 'green' : 'red';
+      const icone = t.tipo === 'RECEITA' ? 'wallet' : 'shopping-cart';
+      
+      lista.innerHTML += `
+        <li class="transaction-item ${tipo}">
+          <div class="item-icon-wrapper ${cor}">
+            <i data-lucide="${icone}" class="icon-default"></i>
+          </div>
+          <div class="item-details">
+            <span class="item-name">${t.descricao}</span>
+            <span class="item-date">${t.data || 'Sem data'}</span>
+          </div>
+          <span class="item-amount ${tipo}">${sinal} R$ ${Math.abs(t.valor).toFixed(2).replace('.', ',')}</span>
+        </li>
+      `;
+    });
+    
+    // Recriar ícones do Lucide
+    lucide.createIcons();
+    
+  } catch (err) {
+    console.error("Erro ao carregar transações:", err);
+  }
+}
+
 carregarUsuario();
+carregarResumo();
+carregarTransacoes();
 </script>
 
 </body>

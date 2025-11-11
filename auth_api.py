@@ -39,9 +39,6 @@ conf = ConnectionConfig(
 
 # 🔹 2. Cria a aplicação FastAPI
 app = FastAPI(title="FinChat Auth API", version="1.0")
-
-app = FastAPI()
-
 # Configuração do CORS
 app.add_middleware(
     CORSMiddleware,
@@ -105,8 +102,8 @@ async def registrar_usuario(dados: UsuarioRegistro, background_tasks: Background
     usuarios_collection.insert_one({
         "email": email,
         "senha_hash": senha_hash,
-        "codigo_verificacao": codigo_verificacao, # Salva o código temporário
-        "telegram_id": None, # Ainda não vinculado
+        "codigo_verificacao": codigo_verificacao,
+        "telegram_id": None,
         "email_verificado": False
     })
 
@@ -171,16 +168,15 @@ def listar_usuarios():
         usuarios.append(u)
     return {"usuarios": usuarios}
 
-
-from fastapi import Depends, HTTPException
-from fastapi.security import OAuth2PasswordBearer
-from jose import jwt, JWTError
-from datetime import datetime
-
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="login")
+from fastapi import Header
 
 @app.get("/me")
-async def get_user_me(token: str = Depends(oauth2_scheme)):
+async def get_user_me(authorization: str = Header(None)):
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Token não fornecido")
+    
+    token = authorization.replace("Bearer ", "")
+    
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
         email = payload.get("sub")
@@ -195,9 +191,10 @@ async def get_user_me(token: str = Depends(oauth2_scheme)):
         return {
             "nome": usuario.get("nome", "Usuário"),
             "email": usuario["email"],
-            "avatar": usuario.get("avatar_url", "/app/avatar_do_usuario.jpg")
+            "avatar": usuario.get("avatar_url", "/frontend/app/avatar_do_usuario.jpg")
         }
 
-    except JWTError:
+    except Exception as e:
         raise HTTPException(status_code=401, detail="Token expirado ou inválido")
-
+    
+    
