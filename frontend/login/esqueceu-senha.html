@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Finchat | Recuperar Senha</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    
+    <link rel="stylesheet" href="cadastro-login.css">
+</head>
+<body>
+
+<div class="container">
+    <div class="logo">Finchat</div>
+
+    <div class="card">
+        <h2>Recuperar Senha</h2>
+        
+        <p style="margin-bottom: 25px; text-align: left; font-size: 0.95rem; line-height: 1.4;">
+            Informe o e-mail cadastrado. Enviaremos um link para redefinir sua senha.
+        </p>
+
+        <form action="/recuperar-senha" method="POST">
+            <div class="form-group">
+                <input type="email" class="input-campo" name="email" placeholder="E-mail" required>
+            </div>
+            
+            <button type="submit" class="btn">Enviar Link de Redefinição</button>
+            
+            <div class="switch-form-link">
+                Voltar ao <a href="login.html">Login</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+const API_URL = window.FINCHAT_API_URL || "http://127.0.0.1:8000";
+
+document.querySelector("form").addEventListener("submit", async function(e) {
+    e.preventDefault();
+
+    const email = document.querySelector("input[name='email']").value;
+    const mensagem = document.createElement("p");
+    mensagem.style.marginTop = "15px";
+    this.appendChild(mensagem);
+
+    try {
+        const response = await fetch(`${API_URL}/forgot-password`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email })
+        });
+
+        const data = await response.json();
+
+        if (response.ok) {
+            mensagem.textContent = "✅ E-mail enviado! Verifique sua caixa de entrada.";
+            mensagem.style.color = "#065f46";
+        } else {
+            mensagem.textContent = data.detail || "Erro ao enviar e-mail.";
+            mensagem.style.color = "#991b1b";
+        }
+    } catch (err) {
+        mensagem.textContent = "Erro de conexão com o servidor.";
+        mensagem.style.color = "#991b1b";
+    }
+});
+</script>
+
+</body>
+</html>

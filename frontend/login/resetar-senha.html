@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Finchat | Recuperar Senha</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    
+    <link rel="stylesheet" href="cadastro-login.css">
+</head>
+<body>
+
+<div class="container">
+    <div class="logo">Finchat</div>
+
+    <div class="card">
+        <h2>Digite a Nova Senha</h2>
+
+        <form action="/recuperar-senha" method="POST">
+            <div class="form-group">
+                <input type="password" class="input-campo" name="senha" placeholder="Nova Senha" required>
+            </div>
+            <div class="form-group">
+                <input type="password" class="input-campo" name="confirma_senha" placeholder="Confirme a Senha" required>
+            </div>
+            
+            <button type="submit" class="btn">Redefinir Senha</button>
+        </form>
+    </div>
+</div>
+
+<script>
+const API_URL = window.FINCHAT_API_URL || "http://127.0.0.1:8000";
+
+document.addEventListener("DOMContentLoaded", () => {
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get("token");
+    const form = document.querySelector("form");
+
+    // Se não tiver token, redireciona direto para login
+    if (!token) {
+        window.location.href = "login.html";
+        return;
+    }
+
+    const msg = document.createElement("p");
+    msg.style.marginTop = "15px";
+    form.appendChild(msg);
+
+    form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+
+        const senha = form.querySelector("input[name='senha']").value.trim();
+        const confirma = form.querySelector("input[name='confirma_senha']").value.trim();
+
+        if (senha !== confirma) {
+            msg.textContent = "⚠️ As senhas não coincidem.";
+            msg.style.color = "#b91c1c";
+            return;
+        }
+
+        try {
+            const response = await fetch(`${API_URL}/reset-password`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ token, nova_senha: senha })
+            });
+
+            const data = await response.json();
+
+            if (response.ok) {
+                msg.textContent = "✅ Senha redefinida com sucesso! Você já pode fazer login.";
+                msg.style.color = "#065f46";
+                form.reset();
+
+                setTimeout(() => {
+                    window.location.href = "login.html";
+                }, 2500);
+            } else {
+                msg.textContent = data.detail || "Erro ao redefinir senha.";
+                msg.style.color = "#b91c1c";
+            }
+        } catch (err) {
+            msg.textContent = "Erro de conexão com o servidor.";
+            msg.style.color = "#b91c1c";
+        }
+    });
+});
+</script>
+
+</body>
+</html>

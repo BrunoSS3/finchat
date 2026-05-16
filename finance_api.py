@@ -1,155 +1,297 @@
-from fastapi import FastAPI, Depends, HTTPException, status
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.security import OAuth2PasswordBearer
-from pydantic import BaseModel, Field
-from typing import Optional, List
-from pymongo import MongoClient
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
 from bson import ObjectId
-from dotenv import load_dotenv
-from jose import jwt, JWTError
-import os
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 
-load_dotenv()
+from auth_api import get_current_user, get_db
 
-JWT_SECRET = os.getenv("JWT_SECRET", "segredo-temporario")
-MONGO_URI = os.getenv("MONGO_URI")
+router = APIRouter(prefix="/finance", tags=["finance"])
 
-if not MONGO_URI:
-    raise RuntimeError("MONGO_URI não está configurado no .env")
-
-client = MongoClient(MONGO_URI)
-db = client.Finchat
-usuarios_collection = db.usuarios
-lancamentos_collection = db.lancamentos
-
-app = FastAPI(title="FinChat Finance API")
-
-# CORS (mesma configuração do auth_api)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-from fastapi import Header
-
-def get_email_from_token(authorization: str = Header(None)) -> str:
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Token não fornecido")
-    
-    token = authorization.replace("Bearer ", "")
-    
-    try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
-        email: str = payload.get("sub")
-        if email is None:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token inválido")
-        return email
-    except JWTError:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token expirado ou inválido")
+FIXED_CATEGORIES = {
+    "MORADIA": {"cor": "#C084FC", "icone": "home", "tipo": "GASTO"},
+    "ALIMENTACAO": {"cor": "#FB923C", "icone": "utensils", "tipo": "GASTO"},
+    "TRANSPORTE": {"cor": "#06B6D4", "icone": "bus", "tipo": "GASTO"},
+    "LAZER": {"cor": "#FACC15", "icone": "gamepad-2", "tipo": "GASTO"},
+    "SAUDE": {"cor": "#D94040", "icone": "heart-pulse", "tipo": "GASTO"},
+    "OUTROS": {"cor": "#959494", "icone": "more-horizontal", "tipo": "GASTO"},
+}
 
 
 class LancamentoIn(BaseModel):
-    descricao: str = Field(...)
-    valor: float = Field(...)
-    tipo: str = Field(..., description="GASTO ou RECEITA")
-    categoria: Optional[str] = None
-    data: Optional[str] = None  # DD/MM/AAAA ou ISO
-
-
-class LancamentoOut(BaseModel):
-    id: str
-    descricao: str
+    descricao: str = Field(min_length=1)
     valor: float
     tipo: str
-    categoria: Optional[str]
-    data: Optional[str]
+    categoria: Optional[str] = None
+    data: Optional[str] = None
+    data_lancamento: Optional[str] = None
 
 
-@app.get("/lancamentos", response_model=List[LancamentoOut])
-def listar_lancamentos(email: str = Depends(get_email_from_token)):
-    usuario = usuarios_collection.find_one({"email": email})
-    if not usuario:
-        raise HTTPException(status_code=404, detail="Usuário não encontrado")
+class MetaIn(BaseModel):
+    nome: str = Field(min_length=1)
+    valor_alvo: float = Field(gt=0)
+    valor_atual: float = 0
+    data_limite: Optional[str] = None
 
-    user_id = usuario.get("_id")
-    docs = lancamentos_collection.find({"id_usuario": user_id}).sort("data_lancamento", -1)
+
+class CategoriaIn(BaseModel):
+    nome: str = Field(min_length=1)
+    icone: str = "wallet"
+    cor: str = "#34D399"
+    tipo: str = "RECEITA"
+
+
+def parse_date(value: str | None) -> datetime:
+    if not value:
+        return datetime.now(timezone.utc)
+
+    value = value.strip()
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d/%m/%Y %H:%M"):
+        try:
+            return datetime.strptime(value, fmt).replace(tzinfo=timezone.utc)
+        except ValueError:
+            pass
+
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Data invalida.")
+
+
+def serialize_date(value):
+    if isinstance(value, datetime):
+        return value.isoformat()
+    return value
+
+
+def normalize_category(nome: str | None, fallback: str = "OUTROS") -> str:
+    nome = (nome or fallback).strip().upper()
+    return nome or fallback
+
+
+def serialize_lancamento(doc: dict) -> dict:
+    return {
+        "id": str(doc["_id"]),
+        "descricao": doc.get("descricao", ""),
+        "valor": float(doc.get("valor", 0)),
+        "tipo": doc.get("tipo", "GASTO"),
+        "categoria": doc.get("categoria", "OUTROS"),
+        "data_lancamento": serialize_date(doc.get("data_lancamento")),
+        "data": serialize_date(doc.get("data_lancamento")),
+    }
+
+
+def serialize_meta(doc: dict) -> dict:
+    return {
+        "id": str(doc["_id"]),
+        "nome": doc.get("nome", ""),
+        "valor_alvo": float(doc.get("valor_alvo", 0)),
+        "valor_atual": float(doc.get("valor_atual", 0)),
+        "data_limite": doc.get("data_limite"),
+        "criado_em": serialize_date(doc.get("criado_em")),
+    }
+
+
+def period_match(periodo: str) -> dict:
+    now = datetime.now(timezone.utc)
+    if periodo in {"mes", "month"}:
+        start = datetime(now.year, now.month, 1, tzinfo=timezone.utc)
+    elif periodo in {"semana", "week"}:
+        start = now - timedelta(days=7)
+    elif periodo in {"ano", "year"}:
+        start = datetime(now.year, 1, 1, tzinfo=timezone.utc)
+    else:
+        return {}
+    return {"data_lancamento": {"$gte": start}}
+
+
+@router.get("/resumo")
+def resumo(usuario: dict = Depends(get_current_user)):
+    db = get_db()
+    pipeline = [
+        {"$match": {"id_usuario": usuario["_id"]}},
+        {
+            "$group": {
+                "_id": None,
+                "saldo": {"$sum": "$valor"},
+                "receitas": {"$sum": {"$cond": [{"$gt": ["$valor", 0]}, "$valor", 0]}},
+                "despesas": {"$sum": {"$cond": [{"$lt": ["$valor", 0]}, {"$abs": "$valor"}, 0]}},
+            }
+        },
+    ]
+    row = next(iter(db.lancamentos.aggregate(pipeline)), {})
+    return {
+        "saldo": float(row.get("saldo", 0)),
+        "receitas": float(row.get("receitas", 0)),
+        "despesas": float(row.get("despesas", 0)),
+    }
+
+
+@router.get("/lancamentos")
+def listar_lancamentos(usuario: dict = Depends(get_current_user)):
+    docs = get_db().lancamentos.find({"id_usuario": usuario["_id"]}).sort("data_lancamento", -1)
+    return [serialize_lancamento(doc) for doc in docs]
+
+
+@router.post("/lancamentos", status_code=201)
+def criar_lancamento(payload: LancamentoIn, usuario: dict = Depends(get_current_user)):
+    db = get_db()
+    tipo = payload.tipo.upper()
+    if tipo not in {"GASTO", "RECEITA"}:
+        raise HTTPException(status_code=400, detail="Tipo deve ser GASTO ou RECEITA.")
+
+    valor = abs(float(payload.valor))
+    if tipo == "GASTO":
+        valor = -valor
+
+    categoria = normalize_category(payload.categoria)
+    if tipo == "GASTO" and categoria not in FIXED_CATEGORIES:
+        categoria = "OUTROS"
+
+    doc = {
+        "id_usuario": usuario["_id"],
+        "descricao": payload.descricao.strip(),
+        "valor": valor,
+        "tipo": tipo,
+        "categoria": categoria,
+        "data_lancamento": parse_date(payload.data_lancamento or payload.data),
+        "criado_em": datetime.now(timezone.utc),
+    }
+    res = db.lancamentos.insert_one(doc)
+    return {"id": str(res.inserted_id), **serialize_lancamento({"_id": res.inserted_id, **doc})}
+
+
+@router.delete("/lancamentos/{lancamento_id}")
+def deletar_lancamento(lancamento_id: str, usuario: dict = Depends(get_current_user)):
+    if not ObjectId.is_valid(lancamento_id):
+        raise HTTPException(status_code=400, detail="ID invalido.")
+    res = get_db().lancamentos.delete_one({"_id": ObjectId(lancamento_id), "id_usuario": usuario["_id"]})
+    if not res.deleted_count:
+        raise HTTPException(status_code=404, detail="Lancamento nao encontrado.")
+    return {"mensagem": "Lancamento apagado."}
+
+
+@router.get("/categorias/resumo")
+def resumo_categorias(periodo: str = Query("all"), usuario: dict = Depends(get_current_user)):
+    db = get_db()
+    match = {"id_usuario": usuario["_id"], **period_match(periodo)}
+    pipeline = [
+        {"$match": match},
+        {
+            "$group": {
+                "_id": {"categoria": "$categoria", "tipo": "$tipo"},
+                "total": {"$sum": {"$abs": "$valor"}},
+            }
+        },
+        {"$sort": {"total": -1}},
+    ]
+
+    custom = {
+        cat["nome"]: cat
+        for cat in db.categorias_personalizadas.find({"id_usuario": usuario["_id"]})
+    }
+
     result = []
-    for d in docs:
-        result.append(LancamentoOut(
-            id=str(d.get("_id")),
-            descricao=d.get("descricao"),
-            valor=float(d.get("valor", 0)),
-            tipo=d.get("tipo", d.get("tipo_transacao", "GASTO")),
-            categoria=d.get("categoria"),
-            data=d.get("data_lancamento") if isinstance(d.get("data_lancamento"), str) else None
-        ))
+    for item in db.lancamentos.aggregate(pipeline):
+        nome = normalize_category(item["_id"].get("categoria"))
+        tipo = item["_id"].get("tipo", "GASTO")
+        meta = custom.get(nome) or FIXED_CATEGORIES.get(nome) or {}
+        result.append(
+            {
+                "nome": nome,
+                "tipo": tipo,
+                "total": float(item["total"]),
+                "cor": meta.get("cor", "#34D399" if tipo == "RECEITA" else "#959494"),
+                "icone": meta.get("icone", "wallet" if tipo == "RECEITA" else "more-horizontal"),
+            }
+        )
     return result
 
 
-@app.post("/lancamentos", status_code=201)
-def criar_lancamento(payload: LancamentoIn, email: str = Depends(get_email_from_token)):
-    usuario = usuarios_collection.find_one({"email": email})
-    if not usuario:
-        raise HTTPException(status_code=404, detail="Usuário não encontrado")
+@router.get("/categorias")
+def listar_categorias(usuario: dict = Depends(get_current_user)):
+    db = get_db()
+    fixed = [{"nome": nome, **data, "fixa": True} for nome, data in FIXED_CATEGORIES.items()]
+    custom = [
+        {
+            "id": str(doc["_id"]),
+            "nome": doc.get("nome"),
+            "icone": doc.get("icone", "wallet"),
+            "cor": doc.get("cor", "#34D399"),
+            "tipo": doc.get("tipo", "RECEITA"),
+            "fixa": False,
+        }
+        for doc in db.categorias_personalizadas.find({"id_usuario": usuario["_id"]}).sort("nome", 1)
+    ]
+    return fixed + custom
 
-    tipo = payload.tipo.upper()
-    if tipo not in ("GASTO", "RECEITA"):
-        raise HTTPException(status_code=400, detail="tipo deve ser 'GASTO' ou 'RECEITA'")
 
-    valor = float(payload.valor)
-    # normalize sign: gastos negative, receitas positive
-    if tipo == "GASTO" and valor > 0:
-        valor = -valor
-    if tipo == "RECEITA" and valor < 0:
-        valor = abs(valor)
+@router.post("/categorias", status_code=201)
+def criar_categoria(payload: CategoriaIn, usuario: dict = Depends(get_current_user)):
+    db = get_db()
+    nome = normalize_category(payload.nome)
+    if nome in FIXED_CATEGORIES:
+        raise HTTPException(status_code=400, detail="Categoria padrao ja existe.")
+    if db.categorias_personalizadas.find_one({"id_usuario": usuario["_id"], "nome": nome}):
+        raise HTTPException(status_code=400, detail="Categoria ja existe.")
 
     doc = {
-        "id_usuario": usuario.get("_id"),
-        "descricao": payload.descricao,
-        "valor": valor,
-        "tipo": tipo,
-        "categoria": payload.categoria or "OUTROS",
-        "data_lancamento": payload.data or None
+        "id_usuario": usuario["_id"],
+        "nome": nome,
+        "icone": payload.icone,
+        "cor": payload.cor,
+        "tipo": payload.tipo.upper(),
+        "criado_em": datetime.now(timezone.utc),
     }
-
-    res = lancamentos_collection.insert_one(doc)
-    return {"id": str(res.inserted_id)}
-
-
-@app.get("/resumo")
-def resumo(email: str = Depends(get_email_from_token)):
-    usuario = usuarios_collection.find_one({"email": email})
-    if not usuario:
-        raise HTTPException(status_code=404, detail="Usuário não encontrado")
-
-    user_id = usuario.get("_id")
-    pipeline = [
-        {"$match": {"id_usuario": user_id}},
-        {"$group": {"_id": None, "saldo": {"$sum": "$valor"}, "receitas": {"$sum": {"$cond": [{"$gt": ["$valor", 0]}, "$valor", 0]}}, "despesas": {"$sum": {"$cond": [{"$lt": ["$valor", 0]}, "$valor", 0]}}}}
-    ]
-    agg = list(lancamentos_collection.aggregate(pipeline))
-    if not agg:
-        return {"saldo": 0.0, "receitas": 0.0, "despesas": 0.0}
-    row = agg[0]
-    return {"saldo": float(row.get("saldo", 0)), "receitas": float(row.get("receitas", 0)), "despesas": float(row.get("despesas", 0))}
+    res = db.categorias_personalizadas.insert_one(doc)
+    return {"id": str(res.inserted_id), **{k: v for k, v in doc.items() if k != "id_usuario"}}
 
 
-@app.get("/categorias")
-def categorias(email: str = Depends(get_email_from_token)):
-    usuario = usuarios_collection.find_one({"email": email})
-    if not usuario:
-        raise HTTPException(status_code=404, detail="Usuário não encontrado")
+@router.delete("/categorias/{nome}")
+def deletar_categoria(nome: str, usuario: dict = Depends(get_current_user)):
+    db = get_db()
+    nome = normalize_category(nome)
+    if nome in FIXED_CATEGORIES:
+        raise HTTPException(status_code=400, detail="Categorias padrao nao podem ser apagadas.")
 
-    user_id = usuario.get("_id")
-    pipeline = [
-        {"$match": {"id_usuario": user_id, "valor": {"$lt": 0}}},
-        {"$group": {"_id": "$categoria", "total": {"$sum": {"$abs": "$valor"}}}},
-        {"$sort": {"total": -1}}
-    ]
+    res = db.categorias_personalizadas.delete_one({"id_usuario": usuario["_id"], "nome": nome})
+    if not res.deleted_count:
+        raise HTTPException(status_code=404, detail="Categoria nao encontrada.")
 
-    agg = list(lancamentos_collection.aggregate(pipeline))
-    result = [{"categoria": item["_id"], "total": float(item["total"])} for item in agg]
-    return {"por_categoria": result}
+    db.lancamentos.update_many(
+        {"id_usuario": usuario["_id"], "categoria": nome},
+        {"$set": {"categoria": "OUTROS"}},
+    )
+    return {"mensagem": "Categoria apagada."}
+
+
+@router.get("/metas")
+def listar_metas(usuario: dict = Depends(get_current_user)):
+    docs = get_db().metas.find({"id_usuario": usuario["_id"]}).sort("criado_em", -1)
+    return [serialize_meta(doc) for doc in docs]
+
+
+@router.post("/metas", status_code=201)
+def criar_meta(payload: MetaIn, usuario: dict = Depends(get_current_user)):
+    doc = {
+        "id_usuario": usuario["_id"],
+        "nome": payload.nome.strip(),
+        "valor_alvo": float(payload.valor_alvo),
+        "valor_atual": float(payload.valor_atual),
+        "data_limite": payload.data_limite,
+        "criado_em": datetime.now(timezone.utc),
+    }
+    res = get_db().metas.insert_one(doc)
+    return {"id": str(res.inserted_id), **serialize_meta({"_id": res.inserted_id, **doc})}
+
+
+@router.delete("/metas/{meta_id}")
+def deletar_meta(meta_id: str, usuario: dict = Depends(get_current_user)):
+    if not ObjectId.is_valid(meta_id):
+        raise HTTPException(status_code=400, detail="ID invalido.")
+    res = get_db().metas.delete_one({"_id": ObjectId(meta_id), "id_usuario": usuario["_id"]})
+    if not res.deleted_count:
+        raise HTTPException(status_code=404, detail="Meta nao encontrada.")
+    return {"mensagem": "Meta apagada."}

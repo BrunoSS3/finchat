@@ -1,54 +1,113 @@
 <!DOCTYPE html>
-<html lang="pt-br">
+<html lang="pt-BR">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Login FinChat</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Finchat | Cadastro</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="cadastro-login.css">
 </head>
 <body>
-  <h2>Cadastro FinChat</h2>
-  <form id="cadastroForm">
-    <label>Email:</label><br />
-    <input type="email" id="email" required /><br /><br />
-    <label>Senha:</label><br />
-    <input type="password" id="senha" required /><br /><br />
-    <button type="submit">Cadastrar</button>
-  </form>
 
-  <p id="resposta"></p>
+<div class="container">
+    <div class="logo">Finchat</div>
 
-  <a href="login.html">Já tem uma conta? Faça login</a>
+    <div class="card">
+        <h2>Cadastre-se</h2>
+        <div id="mensagem" style="display:none; padding:10px; margin-bottom:15px; border-radius:5px;"></div>
+        
+        <form id="formCadastro" action="/cadastro" method="POST">
+            <div class="form-group">
+                <input type="text" class="input-campo" name="name" placeholder="Nome Completo" required>
+            </div>
+            <div class="form-group">
+                <input type="email" class="input-campo" name="email" placeholder="E-mail" required>
+            </div>
+            <div class="form-group">
+                <input type="password" class="input-campo" name="senha" placeholder="Criar Senha" required>
+            </div>
+            <div class="form-group">
+                <input type="password" class="input-campo" name="confirma_senha" placeholder="Confirme a Senha" required>
+            </div>
+            <button type="submit" class="btn">Criar Conta</button>
 
-  <script>
-  const API_URL = "http://127.0.0.1:8000"; // URL do backend FastAPI
+            <div class="switch-form-link">
+                Já tem uma conta? <a href="login.html">Entrar</a>
+            </div>
+        </form>
+    </div>
+</div>
 
-  document.getElementById("cadastroForm").addEventListener("submit", async (event) => {
-    event.preventDefault();
+<script>
+    const API_URL = window.FINCHAT_API_URL || "http://127.0.0.1:8000";
+    
+    document.getElementById('formCadastro').addEventListener('submit', async function(e) {
+        e.preventDefault();
 
-    const email = document.getElementById("email").value;
-    const senha = document.getElementById("senha").value;
+        const formData = new FormData(this);
+        const mensagem = document.getElementById('mensagem');
 
-    try {
-      const resposta = await fetch(`${API_URL}/register`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, senha })
-      });
+        // Validação local de senha (ISSO CONTINUA AQUI)
+        if (formData.get('senha') !== formData.get('confirma_senha')) {
+            mensagem.style.display = 'block';
+            mensagem.style.backgroundColor = '#f8d7da';
+            mensagem.style.color = '#721c24';
+            mensagem.innerText = 'As senhas não coincidem.';
+            return;
+        }
 
-      const data = await resposta.json();
+        // [CORREÇÃO 1] LIMPEZA DO PAYLOAD
+        // A API só quer name, email e senha. Não mande confirma_senha pro backend!
+        const data = {
+            name: formData.get('name'),
+            email: formData.get('email'),
+            senha: formData.get('senha')
+        };
 
-      if (resposta.ok) {
-        localStorage.setItem("token", data.token);
-        // Redirect to the dashboard served by the API origin
-        window.location.href = `${API_URL}/frontend/app/dashboard.html`;
-      } else {
-        document.getElementById("resposta").textContent =
-          data.detail || "E-mail ou senha incorretos.";
-      }
-    } catch (err) {
-      document.getElementById("resposta").textContent = "Erro de conexão com o servidor.";
-    }
-  });
+        try {
+            const response = await fetch(`${API_URL}/register`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(data)
+            });
+
+            const result = await response.json();
+
+            mensagem.style.display = 'block';
+            
+            if (response.ok) {
+                mensagem.style.backgroundColor = '#d4edda';
+                mensagem.style.color = '#155724';
+                mensagem.textContent = 'Conta criada com sucesso! Verifique seu email'; // Ou use result.mensagem se o backend mandar
+                setTimeout(() => {
+                    window.location.href = './login.html';
+                }, 2000);
+            } else {
+                mensagem.style.backgroundColor = '#f8d7da';
+                mensagem.style.color = '#721c24';
+                
+                // [CORREÇÃO 2] LEITURA DO ERRO REAL
+                // O FastAPI manda o erro na chave 'detail', não 'erro'.
+                // Se for um erro de validação (422), o detail pode ser uma lista, então tratamos isso.
+                let erroMsg = result.detail || 'Erro desconhecido ao criar conta.';
+                
+                if (typeof erroMsg === 'object') {
+                    // Se for erro de validação do Pydantic (lista), pega o primeiro
+                    erroMsg = "Erro nos dados: " + JSON.stringify(erroMsg);
+                }
+                
+                mensagem.textContent = erroMsg;
+            }
+        } catch (error) {
+            console.error(error);
+            mensagem.style.display = 'block';
+            mensagem.style.backgroundColor = '#f8d7da';
+            mensagem.style.color = '#721c24';
+            mensagem.textContent = 'Erro de conexão. O servidor está rodando?';
+        }
+    });
 </script>
 </body>
 </html>
