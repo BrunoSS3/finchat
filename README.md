@@ -29,7 +29,7 @@ FinChat e uma aplicacao de controle financeiro com painel web, API em FastAPI, M
 Clone o repositorio e entre na pasta do projeto:
 
 ```bash
-git clone <url-do-repositorio>
+git clone https://github.com/BrunoSS3/finchat
 cd finchat
 ```
 
